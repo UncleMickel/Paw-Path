@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PawPath — Daily Dog Walk Loop Generator</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet.js CSS & JS for Interactive Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                    },
+                    colors: {
+                        // Park & Grass Green palette
+                        grass: {
+                            50: '#f1f9f1',
+                            100: '#dcf1dd',
+                            200: '#bce3be',
+                            300: '#8fce93',
+                            400: '#64c46a',
+                            500: '#439a46',
+                            600: '#357e38',
+                            700: '#255728',
+                            800: '#1d4220',
+                            900: '#162f18',
+                        },
+                        // Dark Espresso, Cocoa & Warm Light Brown / Caramel palette
+                        biscuit: {
+                            50: '#faf3e8',   // Crisp warm cream text
+                            100: '#e8d8c3',  // Light biscuit tan
+                            200: '#d8c3a8',  // Secondary warm tan text
+                            300: '#c4a988',  // Muted caramel labels
+                            400: '#b88655',  // Warm light brown accent
+                            500: '#8c6239',  // Rich caramel brown
+                            600: '#5a4232',  // Warm card borders
+                            700: '#3e2d23',  // Elevated input / inner pill surface
+                            800: '#32241c',  // Secondary cocoa card surface
+                            850: '#281d17',  // Primary dark cocoa card surface
+                            900: '#231914',  // Header surface
+                            950: '#1c1410',  // Deep roasted espresso main background
+                        },
+                        // Sunny Tennis-Ball Yellow palette
+                        sunny: {
+                            50: '#fffbeb',
+                            100: '#fef3c7',
+                            200: '#fde68a',
+                            300: '#ffd166',
+                            400: '#fbbf24',
+                            500: '#f5b700',
+                            600: '#d99b00',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom map & UI enhancements */
+        #map {
+            width: 100%;
+            height: 100%;
+            min-height: 360px;
+            z-index: 1;
+            background-color: #1c1410;
+        }
+        
+        /* Custom pulse marker for starting location (Sunny Yellow & Dark Espresso) */
+        .start-pin-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .start-pin-pulse {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background-color: rgba(245, 183, 0, 0.45);
+            border-radius: 9999px;
+            animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        .start-pin-core {
+            position: relative;
+            width: 26px;
+            height: 26px;
+            background-color: #f5b700;
+            border: 3px solid #1c1410;
+            border-radius: 9999px;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #1c1410;
+            font-size: 12px;
+        }
+        @keyframes pulseRing {
+            0% { transform: scale(0.6); opacity: 0.9; }
+            80%, 100% { transform: scale(1.65); opacity: 0; }
+        }
+
+        /* Waypoint badge markers (Warm Light Brown & Sunny Border) */
+        .wp-badge {
+            background: #b88655;
+            color: #1c1410;
+            border: 2.5px solid #ffd166;
+            border-radius: 9999px;
+            font-weight: 800;
+            font-size: 11px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+        }
+
+        /* Aggressive Dog Warning Pin Marker (High-visibility Crimson / Amber) */
+        .hazard-pin-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .hazard-pin-pulse {
+            position: absolute;
+            width: 38px;
+            height: 38px;
+            background-color: rgba(239, 68, 68, 0.42);
+            border-radius: 9999px;
+            animation: hazardPulse 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        .hazard-pin-core {
+            position: relative;
+            width: 28px;
+            height: 28px;
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            border: 2.5px solid #fbbf24;
+            border-radius: 9999px 9999px 9999px 4px;
+            transform: rotate(-45deg);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .hazard-pin-core span {
+            transform: rotate(45deg);
+            font-size: 13px;
+            line-height: 1;
+        }
+        @keyframes hazardPulse {
+            0% { transform: scale(0.65); opacity: 0.9; }
+            80%, 100% { transform: scale(1.7); opacity: 0; }
+        }
+
+        /* Crosshair cursor when Pin Drop Mode is active */
+        #map.pin-drop-active,
+        #map.pin-drop-active .leaflet-grab,
+        #map.pin-drop-active .leaflet-interactive {
+            cursor: crosshair !important;
+        }
+
+        /* Dark Mode Leaflet Zoom Controls, Popups & Attribution */
+        .leaflet-control-zoom a {
+            background-color: #281d17 !important;
+            color: #faf3e8 !important;
+            border-color: #5a4232 !important;
+            transition: background-color 0.15s ease;
+        }
+        .leaflet-control-zoom a:hover {
+            background-color: #3e2d23 !important;
+            color: #ffd166 !important;
+        }
+        .leaflet-popup-content-wrapper,
+        .leaflet-popup-tip {
+            background-color: #281d17 !important;
+            color: #faf3e8 !important;
+            border: 1px solid #5a4232;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6) !important;
+        }
+        .leaflet-popup-close-button {
+            color: #d8c3a8 !important;
+        }
+        .leaflet-control-attribution {
+            background-color: rgba(28, 20, 16, 0.85) !important;
+            color: #c4a988 !important;
+            border-top-left-radius: 8px;
+        }
+        .leaflet-control-attribution a {
+            color: #ffd166 !important;
+        }
+
+        /* Custom scrollbar for turn-by-turn list */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #231914;
+            border-radius: 8px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #8c6239;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body class="bg-biscuit-950 text-biscuit-50 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container (Replaces alert()) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+
+    <!-- Top Navigation Header -->
+    <header class="bg-biscuit-900/95 backdrop-blur-md border-b border-biscuit-700 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-sunny-400 border-2 border-biscuit-400 text-biscuit-950 flex items-center justify-center shadow-md">
+                    <i data-lucide="paw-print" class="w-5 h-5 stroke-[2.5]"></i>
+                </div>
+                <div>
+                    <h1 class="font-display font-extrabold text-lg sm:text-xl text-biscuit-50 tracking-tight leading-none flex items-center gap-2">
+                        <span>PawPath</span>
+                        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-grass-900 text-grass-300 border border-grass-600">Pup Edition</span>
+                    </h1>
+                    <p class="text-xs text-biscuit-200 font-medium mt-0.5">Daily Dog Walk Loop Generator</p>
+                </div>
+            </div>
+
+            <!-- Streak & Walks Counter Badge -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="bg-biscuit-800 border-2 border-sunny-400 rounded-2xl px-3.5 py-1.5 flex items-center gap-2 shadow-sm" title="Your daily dog walking streak">
+                    <span class="text-base" role="img" aria-label="star">⭐</span>
+                    <div class="leading-tight">
+                        <div class="text-xs font-extrabold text-sunny-300"><span id="streak-count">0</span> Day Streak</div>
+                        <div class="text-[10px] font-semibold text-biscuit-200"><span id="total-walks-count">0</span> walks logged</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Grid -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left Column: Controls & Walk Details (5 cols on desktop) -->
+        <section class="lg:col-span-5 flex flex-col gap-5 order-2 lg:order-1">
+            
+            <!-- 1. Location Card -->
+            <div class="bg-biscuit-850 rounded-3xl p-5 shadow-lg border-2 border-biscuit-600">
+                <div class="flex items-center justify-between mb-3">
+                    <label class="text-xs font-extrabold uppercase tracking-wider text-biscuit-200 flex items-center gap-1.5">
+                        <i data-lucide="map-pin" class="w-3.5 h-3.5 text-grass-400"></i> Starting Location
+                    </label>
+                    <span id="location-status-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-biscuit-700 text-biscuit-100 border border-biscuit-500">
+                        Portland, OR (Default)
+                    </span>
+                </div>
+
+                <!-- Use My GPS Button -->
+                <button id="btn-geolocate" type="button" class="w-full py-3 px-4 rounded-2xl bg-grass-500 hover:bg-grass-600 active:scale-[0.99] text-biscuit-950 font-extrabold text-sm flex items-center justify-center gap-2 transition shadow-md mb-3">
+                    <i data-lucide="navigation" class="w-4 h-4 stroke-[2.5]"></i>
+                    <span>Use My Current GPS Location</span>
+                </button>
+
+                <!-- Fallback Manual Address / Neighborhood Search -->
+                <form id="location-search-form" class="relative flex items-center gap-2">
+                    <div class="relative flex-1">
+                        <i data-lucide="search" class="w-4 h-4 text-biscuit-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input 
+                            type="text" 
+                            id="address-input" 
+                            placeholder="Or enter address / neighborhood..." 
+                            class="w-full pl-9 pr-3 py-2.5 text-sm bg-biscuit-700/80 border border-biscuit-500 rounded-xl focus:outline-none focus:ring-2 focus:ring-sunny-400/70 focus:border-sunny-400 text-biscuit-50 placeholder:text-biscuit-300"
+                        />
+                    </div>
+                    <button type="submit" id="btn-search-address" class="py-2.5 px-4 rounded-xl bg-biscuit-400 hover:bg-biscuit-300 text-biscuit-950 font-extrabold text-sm transition shrink-0">
+                        Set
+                    </button>
+                </form>
+            </div>
+
+            <!-- 1.5 Live Weather & Dog Paw Advisory Card -->
+            <div id="weather-card" class="bg-biscuit-850 rounded-3xl p-5 shadow-lg border-2 border-biscuit-600 transition-all">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-biscuit-200 flex items-center gap-1.5">
+                        <i data-lucide="sun" class="w-3.5 h-3.5 text-sunny-400"></i> Live Walk Weather
+                    </span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="btn-unit-toggle" class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-biscuit-700 hover:bg-biscuit-600 text-sunny-300 border border-sunny-400/70 transition" title="Switch between °F and °C">
+                            °F / °C
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Loading Skeleton / Main Weather Content -->
+                <div id="weather-content" class="flex flex-col gap-3">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div id="weather-icon-box" class="w-12 h-12 rounded-2xl bg-biscuit-800 border-2 border-sunny-400/60 flex items-center justify-center text-2xl shrink-0">
+                                ⛅
+                            </div>
+                            <div>
+                                <div class="flex items-baseline gap-1.5">
+                                    <span id="weather-temp" class="font-display font-extrabold text-2xl text-biscuit-50">--°F</span>
+                                    <span id="weather-feels" class="text-xs font-medium text-biscuit-200">Feels like --°</span>
+                                </div>
+                                <div id="weather-condition" class="text-xs font-bold text-sunny-300">Checking local forecast...</div>
+                            </div>
+                        </div>
+
+                        <div class="text-right text-xs text-biscuit-200 bg-biscuit-800 px-3 py-2 rounded-2xl border border-biscuit-600 shrink-0">
+                            <div class="flex items-center justify-end gap-1 font-bold text-biscuit-50">
+                                <i data-lucide="wind" class="w-3.5 h-3.5 text-grass-400"></i>
+                                <span id="weather-wind">-- mph</span>
+                            </div>
+                            <div id="weather-precip" class="text-[11px] text-biscuit-300 font-medium mt-0.5">Precip: 0.0 in</div>
+                        </div>
+                    </div>
+
+                    <!-- Dog-Specific Paw & Coat Advisory Banner -->
+                    <div id="dog-weather-advisory" class="rounded-2xl p-3 bg-grass-900/70 border border-grass-600 text-xs text-biscuit-50 flex items-start gap-2.5">
+                        <span id="advisory-emoji" class="text-base shrink-0 mt-0.5">🐾</span>
+                        <div>
+                            <div id="advisory-title" class="font-extrabold text-grass-300">Paw & Coat Check</div>
+                            <p id="advisory-text" class="text-biscuit-100 leading-relaxed mt-0.5">Fetching live conditions for your pup's walk...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Walk Duration & Vibe Controls -->
+            <div class="bg-biscuit-850 rounded-3xl p-5 shadow-lg border-2 border-biscuit-600 flex flex-col gap-4">
+                <!-- Duration Selector -->
+                <div>
+                    <label class="text-xs font-extrabold uppercase tracking-wider text-biscuit-200 flex items-center gap-1.5 mb-2.5">
+                        <i data-lucide="clock" class="w-3.5 h-3.5 text-grass-400"></i> Walk Duration & Distance
+                    </label>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="duration-options">
+                        <button type="button" data-mins="15" data-miles="0.75" class="duration-btn p-2.5 rounded-2xl border-2 text-left transition flex flex-col items-center justify-center text-center border-biscuit-600 bg-biscuit-800 hover:bg-biscuit-700">
+                            <span class="font-display font-bold text-sm text-biscuit-100">15 min</span>
+                            <span class="text-[11px] text-biscuit-300">~0.75 mi</span>
+                        </button>
+                        <button type="button" data-mins="30" data-miles="1.5" class="duration-btn active p-2.5 rounded-2xl border-2 text-left transition flex flex-col items-center justify-center text-center border-sunny-400 bg-sunny-400 ring-2 ring-sunny-400/30">
+                            <span class="font-display font-extrabold text-sm text-biscuit-950">30 min</span>
+                            <span class="text-[11px] text-biscuit-900 font-bold">~1.5 mi</span>
+                        </button>
+                        <button type="button" data-mins="45" data-miles="2.25" class="duration-btn p-2.5 rounded-2xl border-2 text-left transition flex flex-col items-center justify-center text-center border-biscuit-600 bg-biscuit-800 hover:bg-biscuit-700">
+                            <span class="font-display font-bold text-sm text-biscuit-100">45 min</span>
+                            <span class="text-[11px] text-biscuit-300">~2.25 mi</span>
+                        </button>
+                        <button type="button" data-mins="60" data-miles="3.0" class="duration-btn p-2.5 rounded-2xl border-2 text-left transition flex flex-col items-center justify-center text-center border-biscuit-600 bg-biscuit-800 hover:bg-biscuit-700">
+                            <span class="font-display font-bold text-sm text-biscuit-100">60 min</span>
+                            <span class="text-[11px] text-biscuit-300">~3.0 mi</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Vibe / Preference Selector -->
+                <div>
+                    <label class="text-xs font-extrabold uppercase tracking-wider text-biscuit-200 flex items-center gap-1.5 mb-2.5">
+                        <i data-lucide="trees" class="w-3.5 h-3.5 text-grass-400"></i> Sniff & Scenery Vibe
+                    </label>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" id="vibe-options">
+                        <button type="button" data-vibe="park" class="vibe-btn active p-2.5 rounded-2xl border-2 border-sunny-400 bg-sunny-400 text-biscuit-950 ring-2 ring-sunny-400/30 flex sm:flex-col items-center justify-center gap-2 sm:gap-1 transition">
+                            <span class="text-lg">🌳</span>
+                            <span class="text-xs font-extrabold">Park & Greenery</span>
+                        </button>
+                        <button type="button" data-vibe="neighborhood" class="vibe-btn p-2.5 rounded-2xl border-2 border-biscuit-600 bg-biscuit-800 hover:bg-biscuit-700 text-biscuit-100 flex sm:flex-col items-center justify-center gap-2 sm:gap-1 transition">
+                            <span class="text-lg">🏡</span>
+                            <span class="text-xs font-bold">Quiet Streets</span>
+                        </button>
+                        <button type="button" data-vibe="scenic" class="vibe-btn p-2.5 rounded-2xl border-2 border-biscuit-600 bg-biscuit-800 hover:bg-biscuit-700 text-biscuit-100 flex sm:flex-col items-center justify-center gap-2 sm:gap-1 transition">
+                            <span class="text-lg">🎾</span>
+                            <span class="text-xs font-bold">Scenic Loop</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Primary Action: Generate New Walk (Sunny Tennis-Ball Yellow with Dark Espresso Text) -->
+                <button id="btn-generate-walk" type="button" class="w-full py-3.5 px-5 rounded-2xl bg-sunny-400 hover:bg-sunny-300 active:scale-[0.99] text-biscuit-950 border-2 border-sunny-200 font-display font-extrabold text-base flex items-center justify-center gap-2.5 shadow-lg shadow-sunny-500/20 transition mt-1">
+                    <i data-lucide="shuffle" class="w-5 h-5 stroke-[2.5]"></i>
+                    <span>Generate New Walk</span>
+                </button>
+            </div>
+
+            <!-- 3. Helpful Dog-Walk Details & Tracker Card -->
+            <div class="bg-biscuit-850 rounded-3xl p-5 shadow-lg border-2 border-biscuit-600 flex flex-col gap-4">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <span id="route-type-pill" class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-grass-900 text-grass-300 border border-grass-600 mb-1">
+                            <i data-lucide="route" class="w-3 h-3"></i> Street-Routed Loop
+                        </span>
+                        <h2 id="walk-title" class="font-display font-extrabold text-lg text-biscuit-50">Laurelhurst Canopy Loop</h2>
+                    </div>
+                    <span id="compass-heading" class="text-xs font-bold text-biscuit-100 bg-biscuit-700 px-2.5 py-1 rounded-xl border border-biscuit-500 shrink-0">
+                        🧭 NE Loop
+                    </span>
+                </div>
+
+                <!-- Route Proximity Alert Pill (Shown automatically if route passes within ~120m of an aggressive dog pin) -->
+                <div id="route-hazard-alert" class="hidden rounded-2xl p-3 bg-red-950/80 border-2 border-red-500/80 text-xs text-red-100 flex items-center justify-between gap-2.5 shadow-sm">
+                    <div class="flex items-start gap-2">
+                        <span class="text-base shrink-0 mt-0.5">⚠️</span>
+                        <div>
+                            <div class="font-extrabold text-red-300">Watch Out: Aggressive Dog Near Route</div>
+                            <p id="route-hazard-text" class="text-red-100/90 mt-0.5">1 reported warning pin is within 120m of this loop.</p>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-focus-hazard" class="px-2.5 py-1.5 rounded-xl bg-red-500 hover:bg-red-400 text-biscuit-950 font-extrabold text-[11px] shrink-0 transition">
+                        View Pin
+                    </button>
+                </div>
+
+                <!-- Metrics Row -->
+                <div class="grid grid-cols-3 gap-2.5 bg-biscuit-800 p-3 rounded-2xl border border-biscuit-600">
+                    <div class="text-center">
+                        <div class="text-[11px] text-biscuit-300 font-semibold">Distance</div>
+                        <div id="stat-distance" class="font-display font-extrabold text-base sm:text-lg text-grass-400">1.52 mi</div>
+                    </div>
+                    <div class="text-center border-x border-biscuit-600">
+                        <div class="text-[11px] text-biscuit-300 font-semibold">Est. Time</div>
+                        <div id="stat-duration" class="font-display font-extrabold text-base sm:text-lg text-grass-400">31 min</div>
+                    </div>
+                    <div class="text-center">
+                        <div class="text-[11px] text-biscuit-300 font-semibold">Sniff Rating</div>
+                        <div id="stat-sniff" class="font-display font-extrabold text-base sm:text-lg text-sunny-300">9.4/10</div>
+                    </div>
+                </div>
+
+                <!-- Vibe Highlights & Dog Tips -->
+                <div id="walk-highlights" class="text-xs text-biscuit-100 bg-grass-900/60 border border-grass-600/80 rounded-2xl p-3.5 leading-relaxed">
+                    <p class="font-extrabold text-grass-300 mb-1 flex items-center gap-1.5">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-grass-400"></i> Today's Route Highlights
+                    </p>
+                    <p id="walk-description">Shaded tree-lined sidewalks with plenty of grassy verges for sniffing and low-traffic residential crossings.</p>
+                </div>
+
+                <!-- Turn-by-Turn / Waypoint Highlights Accordion -->
+                <div>
+                    <button id="toggle-steps-btn" type="button" class="w-full flex items-center justify-between text-xs font-extrabold text-biscuit-100 hover:text-sunny-300 py-1 transition">
+                        <span class="flex items-center gap-1.5">
+                            <i data-lucide="list-ordered" class="w-4 h-4 text-grass-400"></i> Turn-by-Turn Route Cue Sheet
+                        </span>
+                        <i id="steps-chevron" data-lucide="chevron-down" class="w-4 h-4 transition-transform"></i>
+                    </button>
+                    <div id="steps-container" class="mt-2 max-h-44 overflow-y-auto custom-scroll pr-1 space-y-1.5">
+                        <!-- Populated dynamically via JS -->
+                    </div>
+                </div>
+
+                <!-- Start Walk / Log Walk Tracker Controls -->
+                <div class="pt-2 border-t border-biscuit-600 flex flex-col sm:flex-row gap-2.5">
+                    <button id="btn-start-walk" type="button" class="flex-1 py-3 px-4 rounded-2xl bg-grass-500 hover:bg-grass-600 text-biscuit-950 font-extrabold text-sm flex items-center justify-center gap-2 transition shadow-md">
+                        <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                        <span id="start-walk-label">Start Live Walk</span>
+                    </button>
+                    <button id="btn-log-walk" type="button" class="flex-1 py-3 px-4 rounded-2xl bg-biscuit-700 hover:bg-biscuit-600 border border-biscuit-500 text-biscuit-50 font-bold text-sm flex items-center justify-center gap-2 transition">
+                        <i data-lucide="check-circle-2" class="w-4 h-4 text-grass-400"></i>
+                        <span>Log Completed Walk</span>
+                    </button>
+                </div>
+
+                <!-- Active Walk Timer Banner (Hidden until started) -->
+                <div id="active-walk-banner" class="hidden bg-biscuit-950 text-biscuit-50 rounded-2xl p-3.5 flex items-center justify-between border-2 border-sunny-400">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sunny-400 animate-ping"></span>
+                        <div>
+                            <div class="text-[11px] text-sunny-300 uppercase font-extrabold tracking-wider">Walk In Progress</div>
+                            <div id="live-timer" class="font-display font-extrabold text-lg tabular-nums">00:00</div>
+                        </div>
+                    </div>
+                    <button id="btn-finish-live-walk" type="button" class="px-3.5 py-2 rounded-xl bg-sunny-400 hover:bg-sunny-300 text-biscuit-950 font-extrabold text-xs transition">
+                        Finish & Log 🎉
+                    </button>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- Right Column: Interactive Leaflet Map (7 cols on desktop) -->
+        <section class="lg:col-span-7 order-1 lg:order-2 flex flex-col">
+            <div class="bg-biscuit-850 rounded-3xl p-2.5 sm:p-3 shadow-lg border-2 border-biscuit-600 flex-1 flex flex-col min-h-[380px] sm:min-h-[480px] lg:min-h-[680px] relative">
+                
+                <!-- Top Map Toolbar Overlay: Report Aggressive Dog & Manage Pins -->
+                <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2 z-20">
+                    <button id="btn-toggle-pin-mode" type="button" class="px-3.5 py-2 rounded-2xl bg-red-600 hover:bg-red-500 active:scale-[0.99] text-white border-2 border-amber-400/80 font-extrabold text-xs flex items-center gap-2 shadow-md transition">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-300 stroke-[2.5]"></i>
+                        <span id="pin-mode-label">Report Aggressive Dog</span>
+                    </button>
+
+                    <div class="flex items-center gap-2">
+                        <span id="cloud-sync-badge" class="text-[11px] font-bold px-2.5 py-1.5 rounded-2xl bg-biscuit-800 text-sunny-300 border border-biscuit-600 flex items-center gap-1.5" title="Warning pin storage mode">
+                            <span id="cloud-sync-dot" class="w-2 h-2 rounded-full bg-sunny-400 inline-block"></span>
+                            <span id="cloud-sync-label">Local Demo Mode</span>
+                        </span>
+                        <button id="btn-manage-pins" type="button" class="px-3 py-2 rounded-2xl bg-biscuit-800 hover:bg-biscuit-700 text-biscuit-100 border border-biscuit-500 font-bold text-xs flex items-center gap-1.5 transition">
+                            <span class="w-2 h-2 rounded-full bg-red-500 inline-block"></span>
+                            <span><span id="hazard-pin-count">0</span> Warning Pins</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Pin Drop Mode Instruction Banner (Shown only when Pin Drop Mode is active) -->
+                <div id="pin-drop-banner" class="hidden mb-2.5 px-3.5 py-2.5 rounded-2xl bg-red-950/90 border-2 border-amber-400 text-xs text-amber-100 flex items-center justify-between gap-2 shadow-md z-20">
+                    <div class="flex items-center gap-2 font-bold">
+                        <span class="text-base">📍</span>
+                        <span>Tap anywhere on the map to drop an aggressive dog warning pin</span>
+                    </div>
+                    <button id="btn-cancel-pin-mode" type="button" class="px-2.5 py-1 rounded-xl bg-biscuit-800 hover:bg-biscuit-700 text-biscuit-100 font-extrabold text-[11px] border border-biscuit-500 shrink-0">
+                        Cancel
+                    </button>
+                </div>
+
+                <!-- Map Loading Overlay -->
+                <div id="map-loading" class="hidden absolute inset-3 z-20 bg-biscuit-950/80 backdrop-blur-xs rounded-2xl flex flex-col items-center justify-center gap-2.5">
+                    <div class="w-9 h-9 border-4 border-sunny-400 border-t-grass-400 rounded-full animate-spin"></div>
+                    <p class="text-sm font-extrabold text-biscuit-50">Sniffing out a fresh loop...</p>
+                </div>
+
+                <!-- Map Container -->
+                <div class="relative flex-1 flex flex-col min-h-[340px]">
+                    <div id="map" class="rounded-2xl overflow-hidden flex-1 border border-biscuit-600"></div>
+
+                    <!-- Drop Pin Modal Overlay (Inside Map Frame / Centered) -->
+                    <div id="hazard-modal" class="hidden absolute inset-0 z-30 bg-biscuit-950/75 backdrop-blur-xs rounded-2xl flex items-center justify-center p-4">
+                        <form id="hazard-pin-form" class="bg-biscuit-850 border-2 border-red-500/80 rounded-3xl p-5 max-w-sm w-full shadow-2xl flex flex-col gap-3.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-9 h-9 rounded-2xl bg-red-600 border border-amber-400 text-white flex items-center justify-center shrink-0">
+                                        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-display font-extrabold text-base text-biscuit-50">Mark Aggressive Dog</h3>
+                                        <p id="hazard-modal-coords" class="text-[11px] text-biscuit-300 font-medium">Pin location selected</p>
+                                    </div>
+                                </div>
+                                <button type="button" id="btn-close-hazard-modal" class="p-1.5 rounded-xl bg-biscuit-800 hover:bg-biscuit-700 text-biscuit-300">
+                                    <i data-lucide="x" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+
+                            <!-- Situation Category -->
+                            <div>
+                                <label class="block text-[11px] font-extrabold uppercase tracking-wider text-biscuit-200 mb-1.5">Situation Type</label>
+                                <select id="hazard-category" class="w-full px-3 py-2.5 text-sm bg-biscuit-700 border border-biscuit-500 rounded-xl text-biscuit-50 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400">
+                                    <option value="Loose / Off-Leash Dog">🐕 Loose / Off-Leash Dog</option>
+                                    <option value="Aggressive Behind Fence">🚧 Aggressive Behind Fence</option>
+                                    <option value="Reactive on Leash">🦮 Reactive on Leash</option>
+                                    <option value="Guard Dog / Beware">⚠️ Guard Dog / Beware</option>
+                                </select>
+                            </div>
+
+                            <!-- Optional Short Note -->
+                            <div>
+                                <label class="block text-[11px] font-extrabold uppercase tracking-wider text-biscuit-200 mb-1.5">Quick Note (Optional)</label>
+                                <input 
+                                    type="text" 
+                                    id="hazard-note" 
+                                    maxlength="120"
+                                    placeholder="e.g., Large shepherd rushes the fence near corner" 
+                                    class="w-full px-3 py-2.5 text-sm bg-biscuit-700 border border-biscuit-500 rounded-xl text-biscuit-50 placeholder:text-biscuit-300 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                                />
+                            </div>
+
+                            <!-- Save / Cancel Buttons -->
+                            <div class="flex items-center gap-2.5 pt-1">
+                                <button type="button" id="btn-cancel-hazard-modal" class="flex-1 py-2.5 px-3 rounded-xl bg-biscuit-700 hover:bg-biscuit-600 text-biscuit-100 font-bold text-xs border border-biscuit-500 transition">
+                                    Cancel
+                                </button>
+                                <button type="submit" class="flex-1 py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-xs border border-amber-400/80 shadow-md transition">
+                                    Save Warning Pin
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Manage Reported Pins Modal Overlay -->
+                    <div id="manage-pins-modal" class="hidden absolute inset-0 z-30 bg-biscuit-950/75 backdrop-blur-xs rounded-2xl flex items-center justify-center p-4">
+                        <div class="bg-biscuit-850 border-2 border-biscuit-500 rounded-3xl p-5 max-w-md w-full shadow-2xl flex flex-col gap-3.5 max-h-[85%]">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-lg">⚠️</span>
+                                    <h3 class="font-display font-extrabold text-base text-biscuit-50">Reported Dog Warnings</h3>
+                                </div>
+                                <button type="button" id="btn-close-manage-modal" class="p-1.5 rounded-xl bg-biscuit-800 hover:bg-biscuit-700 text-biscuit-300">
+                                    <i data-lucide="x" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+
+                            <div id="manage-pins-list" class="flex-1 overflow-y-auto custom-scroll space-y-2 pr-1">
+                                <!-- Populated via JS -->
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2 pt-2 border-t border-biscuit-600">
+                                <button type="button" id="btn-clear-all-pins" class="px-3 py-2 rounded-xl bg-red-950 hover:bg-red-900 text-red-200 border border-red-700 font-bold text-xs transition">
+                                    Clear All Pins
+                                </button>
+                                <button type="button" id="btn-done-manage-modal" class="px-4 py-2 rounded-xl bg-sunny-400 hover:bg-sunny-300 text-biscuit-950 font-extrabold text-xs transition">
+                                    Done
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Floating Map Legend Pill -->
+                <div class="mt-2.5 px-2 flex flex-wrap items-center justify-between gap-2 text-xs text-biscuit-200 font-medium">
+                    <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-3.5 h-3.5 rounded-full bg-sunny-400 inline-block border-2 border-biscuit-950 shadow-2xs"></span> Start / Home
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-4 h-1.5 rounded-full bg-grass-400 inline-block border border-sunny-300"></span> Loop Route
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-3.5 h-3.5 rounded-full bg-red-600 text-white text-[8px] font-extrabold inline-flex items-center justify-center border border-amber-400">!</span> Aggressive Dog
+                        </span>
+                    </div>
+                    <span class="text-[11px] text-biscuit-300">Tip: Drag start pin to adjust origin</span>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        /**
+         * PawPath — Daily Dog Walk Loop Generator
+         * Self-contained client-side application using Leaflet.js, OpenStreetMap, Nominatim, and OSRM.
+         */
+// ... existing code ... -->
+        // ==========================================
+        // 1. STATE & CONSTANTS
+        // ==========================================
+        const state = {
+            lat: 45.5152, // Default: Portland, OR
+            lng: -122.6784,
+            locationLabel: "Portland, OR",
+            targetMinutes: 30,
+            targetMiles: 1.5,
+            vibe: 'park',
+            bearingIndex: 0,
+            currentRoute: null,
+            currentRouteCoords: [], // Array of [lat, lng] points along the active route
+            isWalking: false,
+            walkSeconds: 0,
+            walkTimerInterval: null,
+            tempUnit: 'F',
+            lastWeather: null,
+            pinDropMode: false,
+            pendingPinLatLng: null,
+            hazardPins: [],
+            nearestHazardPinId: null
+        };
+
+        const HAZARD_STORAGE_KEY = 'pawpath_aggressive_dog_pins_v1';
+
+        const COMPASS_DIRECTIONS = [
+            { name: "NE Loop", angle: 45 },
+            { name: "SE Loop", angle: 135 },
+            { name: "SW Loop", angle: 225 },
+            { name: "NW Loop", angle: 315 },
+            { name: "North Loop", angle: 0 },
+            { name: "East Loop", angle: 90 },
+            { name: "South Loop", angle: 180 },
+            { name: "West Loop", angle: 270 }
+        ];
+
+        let map, startMarker, routeLayer, routeCasingLayer;
+        let waypointMarkers = [];
+        let hazardMarkersLayer = null;
+
+        // ==========================================
+        // 2. INITIALIZATION & MAP SETUP
+        // ==========================================
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            loadStreakData();
+            loadHazardPins();
+            initMap();
+            renderHazardPinsOnMap();
+            bindUIEvents();
+            fetchWeatherForLocation(state.lat, state.lng);
+            generateDogWalkLoop();
+        });
+
+        function initMap() {
+            map = L.map('map', {
+                zoomControl: true,
+                attributionControl: true
+            }).setView([state.lat, state.lng], 15);
+
+            // CartoDB Dark Matter tiles to blend seamlessly with the dark espresso theme
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 19
+            }).addTo(map);
+
+            // Layer group dedicated to Aggressive Dog warning pins
+            hazardMarkersLayer = L.layerGroup().addTo(map);
+
+            // Handle map click when Pin Drop Mode is enabled
+            map.on('click', function(e) {
+                if (!state.pinDropMode) return;
+                openHazardPinModal(e.latlng);
+            });
+
+            // Custom pulsing start marker
+            const startIcon = L.divIcon({
+                className: 'custom-start-icon',
+                html: `<div class="start-pin-wrapper">
+                        <div class="start-pin-pulse"></div>
+                        <div class="start-pin-core">🐾</div>
+                       </div>`,
+                iconSize: [38, 38],
+                iconAnchor: [19, 19]
+            });
+
+            startMarker = L.marker([state.lat, state.lng], {
+                icon: startIcon,
+                draggable: true,
+                title: "Drag to adjust your walk starting point"
+            }).addTo(map);
+
+            startMarker.bindPopup("<b>Start & Finish</b><br>Drag me anywhere to move your starting point!");
+
+            startMarker.on('dragend', function(e) {
+                const pos = e.target.getLatLng();
+                state.lat = pos.lat;
+                state.lng = pos.lng;
+                state.locationLabel = `${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}`;
+                updateLocationBadge("Custom Pin");
+                fetchWeatherForLocation(state.lat, state.lng);
+                generateDogWalkLoop();
+            });
+        }
+// ... existing code ... -->
+            // Live walk finish button
+            document.getElementById('btn-finish-live-walk').addEventListener('click', () => {
+                stopLiveWalk(true);
+            });
+
+            // Aggressive Dog Pin Drop Mode & Modals
+            document.getElementById('btn-toggle-pin-mode').addEventListener('click', () => {
+                setPinDropMode(!state.pinDropMode);
+            });
+
+            document.getElementById('btn-cancel-pin-mode').addEventListener('click', () => {
+                setPinDropMode(false);
+            });
+
+            document.getElementById('btn-close-hazard-modal').addEventListener('click', closeHazardPinModal);
+            document.getElementById('btn-cancel-hazard-modal').addEventListener('click', closeHazardPinModal);
+
+            document.getElementById('hazard-pin-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                saveNewHazardPin();
+            });
+
+            document.getElementById('btn-manage-pins').addEventListener('click', openManagePinsModal);
+            document.getElementById('btn-close-manage-modal').addEventListener('click', closeManagePinsModal);
+            document.getElementById('btn-done-manage-modal').addEventListener('click', closeManagePinsModal);
+
+            document.getElementById('btn-clear-all-pins').addEventListener('click', () => {
+                state.hazardPins = [];
+                persistHazardPins();
+                renderHazardPinsOnMap();
+                evaluateRouteHazardProximity();
+                renderManagePinsList();
+                showToast("All warning pins cleared.", "info");
+            });
+
+            document.getElementById('btn-focus-hazard').addEventListener('click', () => {
+                if (!state.nearestHazardPinId) return;
+                const pin = state.hazardPins.find(p => p.id === state.nearestHazardPinId);
+                if (pin && map) {
+                    map.setView([pin.lat, pin.lng], 16, { animate: true });
+                    hazardMarkersLayer.eachLayer(layer => {
+                        if (layer.options && layer.options.pinId === pin.id) {
+                            layer.openPopup();
+                        }
+                    });
+                }
+            });
+        }
+// ... existing code ... -->
+        function renderOSRMRoute(route, waypoints) {
+            clearMapLayers();
+
+            // Convert GeoJSON [lng, lat] to Leaflet [lat, lng]
+            const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
+            state.currentRouteCoords = latLngs;
+
+            // Sunny-yellow glow casing beneath the bright grass-green route line for high dark-map contrast
+            routeCasingLayer = L.polyline(latLngs, {
+                color: '#ffd166',
+                weight: 9,
+                opacity: 0.45,
+                lineJoin: 'round',
+                lineCap: 'round'
+            }).addTo(map);
+
+            routeLayer = L.polyline(latLngs, {
+                color: '#64c46a',
+                weight: 5,
+                opacity: 0.98,
+                lineJoin: 'round',
+                lineCap: 'round'
+            }).addTo(map);
+
+            addWaypointMarkers(waypoints);
+            evaluateRouteHazardProximity();
+            map.fitBounds(routeLayer.getBounds(), { padding: [45, 45] });
+        }
+
+        function renderFallbackLoop(allPoints, waypoints) {
+            clearMapLayers();
+
+            // Create a smooth closed loop polygon/polyline
+            const latLngs = allPoints.map(p => [p.lat, p.lng]);
+            state.currentRouteCoords = latLngs;
+
+            routeCasingLayer = L.polyline(latLngs, {
+                color: '#ffd166',
+                weight: 9,
+                opacity: 0.4,
+                dashArray: '8, 8',
+                lineJoin: 'round'
+            }).addTo(map);
+
+            routeLayer = L.polyline(latLngs, {
+                color: '#64c46a',
+                weight: 5,
+                opacity: 0.95,
+                dashArray: '8, 8',
+                lineJoin: 'round'
+            }).addTo(map);
+
+            addWaypointMarkers(waypoints);
+            evaluateRouteHazardProximity();
+            map.fitBounds(routeLayer.getBounds(), { padding: [45, 45] });
+        }
+// ... existing code ... -->
+        function clearMapLayers() {
+            if (routeLayer) map.removeLayer(routeLayer);
+            if (routeCasingLayer) map.removeLayer(routeCasingLayer);
+            waypointMarkers.forEach(m => map.removeLayer(m));
+            waypointMarkers = [];
+            state.currentRouteCoords = [];
+        }
+
+        // ==========================================
+        // 6.5 AGGRESSIVE DOG WARNING PINPOINTS
+        // ==========================================
+        function loadHazardPins() {
+            try {
+                const raw = localStorage.getItem(HAZARD_STORAGE_KEY);
+                if (raw === null) {
+                    // Seed 2 realistic sample pins near default Portland starting location on first load
+                    state.hazardPins = [
+                        {
+                            id: 'sample-1',
+                            lat: 45.5184,
+                            lng: -122.6732,
+                            category: 'Aggressive Behind Fence',
+                            note: 'Large shepherd rushes the chain-link fence near the corner.',
+                            timestamp: new Date(Date.now() - 86400000 * 2).toLocaleDateString([], { month: 'short', day: 'numeric' }),
+                            isSample: true
+                        },
+                        {
+                            id: 'sample-2',
+                            lat: 45.5119,
+                            lng: -122.6835,
+                            category: 'Loose / Off-Leash Dog',
+                            note: 'Unleashed terrier often wanders onto the sidewalk in afternoons.',
+                            timestamp: new Date(Date.now() - 3600000 * 5).toLocaleDateString([], { month: 'short', day: 'numeric' }),
+                            isSample: true
+                        }
+                    ];
+                    persistHazardPins();
+                } else {
+                    state.hazardPins = JSON.parse(raw) || [];
+                }
+            } catch (e) {
+                state.hazardPins = [];
+            }
+            updateHazardCountBadge();
+        }
+
+        function persistHazardPins() {
+            try {
+                localStorage.setItem(HAZARD_STORAGE_KEY, JSON.stringify(state.hazardPins));
+            } catch (e) {
+                // Ignore storage quota errors
+            }
+            updateHazardCountBadge();
+        }
+
+        function updateHazardCountBadge() {
+            const el = document.getElementById('hazard-pin-count');
+            if (el) el.textContent = state.hazardPins.length;
+        }
+
+        function setPinDropMode(active) {
+            state.pinDropMode = active;
+            const mapEl = document.getElementById('map');
+            const bannerEl = document.getElementById('pin-drop-banner');
+            const toggleBtn = document.getElementById('btn-toggle-pin-mode');
+            const labelEl = document.getElementById('pin-mode-label');
+
+            if (active) {
+                mapEl.classList.add('pin-drop-active');
+                bannerEl.classList.remove('hidden');
+                toggleBtn.classList.remove('bg-red-600', 'hover:bg-red-500');
+                toggleBtn.classList.add('bg-amber-400', 'hover:bg-amber-300', 'text-biscuit-950');
+                labelEl.textContent = 'Click Map to Drop Pin...';
+                showToast("Pin Drop Mode active: tap anywhere on the map.", "warning");
+            } else {
+                mapEl.classList.remove('pin-drop-active');
+                bannerEl.classList.add('hidden');
+                toggleBtn.classList.add('bg-red-600', 'hover:bg-red-500');
+                toggleBtn.classList.remove('bg-amber-400', 'hover:bg-amber-300', 'text-biscuit-950');
+                labelEl.textContent = 'Report Aggressive Dog';
+            }
+        }
+
+        function openHazardPinModal(latlng) {
+            state.pendingPinLatLng = latlng;
+            document.getElementById('hazard-modal-coords').textContent = `Location: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`;
+            document.getElementById('hazard-note').value = '';
+            document.getElementById('hazard-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('hazard-note').focus(), 50);
+        }
+
+        function closeHazardPinModal() {
+            state.pendingPinLatLng = null;
+            document.getElementById('hazard-modal').classList.add('hidden');
+        }
+
+        function saveNewHazardPin() {
+            if (!state.pendingPinLatLng) return;
+
+            const category = document.getElementById('hazard-category').value;
+            const note = document.getElementById('hazard-note').value.trim();
+            const nowStr = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' • ' +
+                           new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+            const newPin = {
+                id: 'pin-' + Date.now(),
+                lat: state.pendingPinLatLng.lat,
+                lng: state.pendingPinLatLng.lng,
+                category,
+                note: note || 'Exercise caution with dogs in this spot.',
+                timestamp: nowStr,
+                isSample: false
+            };
+
+            state.hazardPins.unshift(newPin);
+            persistHazardPins();
+            renderHazardPinsOnMap();
+            evaluateRouteHazardProximity();
+            closeHazardPinModal();
+            setPinDropMode(false);
+            showToast("⚠️ Aggressive dog warning pin saved to map!", "warning");
+        }
+
+        function removeHazardPinById(pinId) {
+            state.hazardPins = state.hazardPins.filter(p => p.id !== pinId);
+            persistHazardPins();
+            renderHazardPinsOnMap();
+            evaluateRouteHazardProximity();
+            renderManagePinsList();
+            showToast("Warning pin removed.", "info");
+        }
+
+        // Expose globally so inline Leaflet popup buttons can trigger removal cleanly
+        window.removePawPathHazardPin = removeHazardPinById;
+
+        function renderHazardPinsOnMap() {
+            if (!hazardMarkersLayer) return;
+            hazardMarkersLayer.clearLayers();
+
+            const hazardIcon = L.divIcon({
+                className: 'custom-hazard-icon',
+                html: `<div class="hazard-pin-wrapper">
+                        <div class="hazard-pin-pulse"></div>
+                        <div class="hazard-pin-core"><span>⚠️</span></div>
+                       </div>`,
+                iconSize: [36, 36],
+                iconAnchor: [18, 28],
+                popupAnchor: [0, -24]
+            });
+
+            state.hazardPins.forEach(pin => {
+                const distMeters = getMinDistanceToRouteMeters(pin.lat, pin.lng);
+                const isNearRoute = distMeters !== null && distMeters <= 120;
+
+                const sampleBadge = pin.isSample
+                    ? `<span style="background:#3e2d23;color:#ffd166;border:1px solid #8c6239;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;margin-left:6px;">Sample</span>`
+                    : '';
+
+                const nearRouteBanner = isNearRoute
+                    ? `<div style="background:#7f1d1d;color:#fecaca;border:1px solid #ef4444;border-radius:8px;padding:4px 8px;font-size:11px;font-weight:800;margin-bottom:6px;">
+                         ⚠️ Near Current Route (~${Math.round(distMeters)}m away)
+                       </div>`
+                    : '';
+
+                const safeNote = escapeHtml(pin.note);
+                const safeCategory = escapeHtml(pin.category);
+
+                const popupHtml = `
+                    <div style="min-width:210px;max-width:250px;font-family:Inter,sans-serif;">
+                        ${nearRouteBanner}
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+                            <span style="color:#fca5a5;font-weight:800;font-size:12px;">${safeCategory}</span>
+                            ${sampleBadge}
+                        </div>
+                        <p style="color:#faf3e8;font-size:12px;line-height:1.4;margin:0 0 6px 0;">${safeNote}</p>
+                        <div style="display:flex;align-items:center;justify-content:space-between;border-top:1px solid #5a4232;padding-top:6px;margin-top:4px;">
+                            <span style="color:#c4a988;font-size:10px;">Reported ${pin.timestamp}</span>
+                            <button type="button" onclick="window.removePawPathHazardPin('${pin.id}')" style="background:#991b1b;color:#fff;border:1px solid #f87171;border-radius:8px;padding:3px 8px;font-size:10px;font-weight:800;cursor:pointer;">
+                                Remove Pin
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                const marker = L.marker([pin.lat, pin.lng], {
+                    icon: hazardIcon,
+                    pinId: pin.id,
+                    title: pin.category
+                });
+
+                marker.bindPopup(popupHtml);
+                marker.addTo(hazardMarkersLayer);
+            });
+        }
+
+        function evaluateRouteHazardProximity() {
+            const alertBox = document.getElementById('route-hazard-alert');
+            const alertText = document.getElementById('route-hazard-text');
+            if (!alertBox || !alertText) return;
+
+            if (!state.currentRouteCoords || state.currentRouteCoords.length === 0 || state.hazardPins.length === 0) {
+                alertBox.classList.add('hidden');
+                state.nearestHazardPinId = null;
+                return;
+            }
+
+            let nearbyPins = [];
+            let closestPin = null;
+            let closestDist = Infinity;
+
+            state.hazardPins.forEach(pin => {
+                const d = getMinDistanceToRouteMeters(pin.lat, pin.lng);
+                if (d !== null && d <= 120) {
+                    nearbyPins.push({ pin, dist: d });
+                    if (d < closestDist) {
+                        closestDist = d;
+                        closestPin = pin;
+                    }
+                }
+            });
+
+            if (nearbyPins.length > 0 && closestPin) {
+                state.nearestHazardPinId = closestPin.id;
+                const countLabel = nearbyPins.length === 1
+                    ? `1 warning pin (${closestPin.category}) is within ~${Math.round(closestDist)}m of this loop.`
+                    : `${nearbyPins.length} warning pins are within 120m of this loop (closest: ${closestPin.category}).`;
+                alertText.textContent = countLabel;
+                alertBox.classList.remove('hidden');
+            } else {
+                state.nearestHazardPinId = null;
+                alertBox.classList.add('hidden');
+            }
+
+            // Refresh popup badges so "Near Current Route!" updates dynamically
+            renderHazardPinsOnMap();
+        }
+
+        function getMinDistanceToRouteMeters(lat, lng) {
+            if (!state.currentRouteCoords || state.currentRouteCoords.length === 0) return null;
+            let minMeters = Infinity;
+            for (let i = 0; i < state.currentRouteCoords.length; i++) {
+                const [rLat, rLng] = state.currentRouteCoords[i];
+                const d = haversineMeters(lat, lng, rLat, rLng);
+                if (d < minMeters) minMeters = d;
+            }
+            return minMeters;
+        }
+
+        function haversineMeters(lat1, lon1, lat2, lon2) {
+            const R = 6371000;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function openManagePinsModal() {
+            renderManagePinsList();
+            document.getElementById('manage-pins-modal').classList.remove('hidden');
+        }
+
+        function closeManagePinsModal() {
+            document.getElementById('manage-pins-modal').classList.add('hidden');
+        }
+
+        function renderManagePinsList() {
+            const listEl = document.getElementById('manage-pins-list');
+            if (!listEl) return;
+
+            if (state.hazardPins.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-6 text-xs text-biscuit-300">No aggressive dog pins marked yet. Tap <b>Report Aggressive Dog</b> above the map to drop a pin.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = state.hazardPins.map(pin => `
+                <div class="bg-biscuit-800 border border-biscuit-600 rounded-2xl p-3 flex items-start justify-between gap-2.5">
+                    <div class="text-xs">
+                        <div class="font-extrabold text-red-300 flex items-center gap-1.5">
+                            <span>${escapeHtml(pin.category)}</span>
+                            ${pin.isSample ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-biscuit-700 text-sunny-300 border border-biscuit-500">Sample</span>' : ''}
+                        </div>
+                        <p class="text-biscuit-100 mt-0.5">${escapeHtml(pin.note)}</p>
+                        <div class="text-[10px] text-biscuit-300 mt-1">${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)} • ${pin.timestamp}</div>
+                    </div>
+                    <button type="button" onclick="window.removePawPathHazardPin('${pin.id}')" class="px-2.5 py-1.5 rounded-xl bg-red-950 hover:bg-red-800 text-red-200 border border-red-700 font-bold text-[11px] shrink-0 transition">
+                        Remove
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+    </script>
+
+    <!-- =========================================================================
+         SHARED CLOUD PIN STORAGE (FIREBASE FIRESTORE + LOCAL CACHE FALLBACK)
+         Paste your Firebase Web App config into FIREBASE_CONFIG below to share
+         aggressive dog warning pins live across all users & Android devices.
+         When placeholder values are used, PawPath automatically runs in
+         Local Demo Mode with localStorage caching so it works right away.
+         ========================================================================= -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import {
+            getFirestore,
+            collection,
+            doc,
+            setDoc,
+            deleteDoc,
+            writeBatch,
+            onSnapshot
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 1. Replace these placeholder values with your Firebase project config
+        const FIREBASE_CONFIG = {
+            apiKey: "YOUR_FIREBASE_API_KEY",
+            authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT_ID.appspot.com",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_FIREBASE_APP_ID"
+        };
+
+        const CLOUD_COLLECTION_NAME = "pawpath_warning_pins";
+        const LOCAL_CACHE_KEY = "pawpath_aggressive_dog_pins_v1";
+
+        let firestoreDb = null;
+        let pinsCollectionRef = null;
+        let unsubscribeSnapshot = null;
+        let cloudReady = false;
+
+        function hasValidFirebaseConfig(cfg) {
+            if (!cfg || !cfg.apiKey || !cfg.projectId) return false;
+            return !cfg.apiKey.includes("YOUR_") && !cfg.projectId.includes("YOUR_");
+        }
+
+        function setCloudBadge(mode, labelText, titleText) {
+            const badge = document.getElementById("cloud-sync-badge");
+            const dot = document.getElementById("cloud-sync-dot");
+            const label = document.getElementById("cloud-sync-label");
+            if (!badge || !dot || !label) return;
+
+            label.textContent = labelText;
+            if (titleText) badge.title = titleText;
+
+            dot.className = "w-2 h-2 rounded-full inline-block";
+            badge.className = "text-[11px] font-bold px-2.5 py-1.5 rounded-2xl border flex items-center gap-1.5 transition";
+
+            if (mode === "live") {
+                badge.classList.add("bg-grass-900/90", "text-grass-300", "border-grass-600");
+                dot.classList.add("bg-grass-400");
+            } else if (mode === "offline") {
+                badge.classList.add("bg-red-950/80", "text-red-200", "border-red-700");
+                dot.classList.add("bg-red-400");
+            } else {
+                badge.classList.add("bg-biscuit-800", "text-sunny-300", "border-biscuit-600");
+                dot.classList.add("bg-sunny-400");
+            }
+        }
+
+        function readLocalCache() {
+            try {
+                const raw = localStorage.getItem(LOCAL_CACHE_KEY);
+                if (raw === null) {
+                    const defaults = [
+                        {
+                            id: "sample-1",
+                            lat: 45.5184,
+                            lng: -122.6732,
+                            category: "Aggressive Behind Fence",
+                            note: "Large shepherd rushes the chain-link fence near the corner.",
+                            timestamp: new Date(Date.now() - 86400000 * 2).toLocaleDateString([], { month: "short", day: "numeric" }),
+                            createdAt: Date.now() - 86400000 * 2,
+                            isSample: true
+                        },
+                        {
+                            id: "sample-2",
+                            lat: 45.5119,
+                            lng: -122.6835,
+                            category: "Loose / Off-Leash Dog",
+                            note: "Unleashed terrier often wanders onto the sidewalk in afternoons.",
+                            timestamp: new Date(Date.now() - 3600000 * 5).toLocaleDateString([], { month: "short", day: "numeric" }),
+                            createdAt: Date.now() - 3600000 * 5,
+                            isSample: true
+                        }
+                    ];
+                    writeLocalCache(defaults);
+                    return defaults;
+                }
+                return JSON.parse(raw) || [];
+            } catch (_err) {
+                return [];
+            }
+        }
+
+        function writeLocalCache(pins) {
+            try {
+                localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(pins));
+            } catch (_err) {
+                // Ignore storage quota errors
+            }
+        }
+
+        function applyPinsToApp(pins) {
+            const sorted = [...pins].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            state.hazardPins = sorted;
+            writeLocalCache(sorted);
+            if (typeof updateHazardCountBadge === "function") updateHazardCountBadge();
+            if (typeof renderHazardPinsOnMap === "function") renderHazardPinsOnMap();
+            if (typeof evaluateRouteHazardProximity === "function") evaluateRouteHazardProximity();
+            if (typeof renderManagePinsList === "function") renderManagePinsList();
+        }
+
+        function startFirestoreListener() {
+            if (!pinsCollectionRef) return;
+            if (unsubscribeSnapshot) {
+                unsubscribeSnapshot();
+                unsubscribeSnapshot = null;
+            }
+
+            unsubscribeSnapshot = onSnapshot(
+                pinsCollectionRef,
+                (snapshot) => {
+                    const cloudPins = [];
+                    snapshot.forEach((docSnap) => {
+                        const data = docSnap.data() || {};
+                        cloudPins.push({
+                            id: data.id || docSnap.id,
+                            lat: Number(data.lat),
+                            lng: Number(data.lng),
+                            category: data.category || "Guard Dog / Beware",
+                            note: data.note || "Exercise caution with dogs in this spot.",
+                            timestamp: data.timestamp || "Shared pin",
+                            createdAt: Number(data.createdAt) || Date.now(),
+                            isSample: Boolean(data.isSample)
+                        });
+                    });
+
+                    setCloudBadge(
+                        "live",
+                        "Cloud Synced",
+                        "Connected to Firebase Firestore: warning pins are shared across users"
+                    );
+                    applyPinsToApp(cloudPins);
+                },
+                (err) => {
+                    console.warn("Firestore snapshot error, falling back to local cache:", err);
+                    setCloudBadge(
+                        "offline",
+                        "Cached Offline",
+                        "Couldn't reach Firestore; showing cached local pins"
+                    );
+                    applyPinsToApp(readLocalCache());
+                }
+            );
+        }
+
+        async function initSharedCloudPins() {
+            // Hydrate immediately from localStorage cache so pins render on first paint
+            applyPinsToApp(readLocalCache());
+
+            if (!hasValidFirebaseConfig(FIREBASE_CONFIG)) {
+                setCloudBadge(
+                    "demo",
+                    "Local Demo Mode",
+                    "Using localStorage cache. Add your Firebase config in index.html to enable shared cloud pins."
+                );
+                return;
+            }
+
+            try {
+                const app = initializeApp(FIREBASE_CONFIG);
+                firestoreDb = getFirestore(app);
+                pinsCollectionRef = collection(firestoreDb, CLOUD_COLLECTION_NAME);
+                cloudReady = true;
+                startFirestoreListener();
+            } catch (err) {
+                console.warn("Firebase initialization failed, using local fallback:", err);
+                cloudReady = false;
+                setCloudBadge(
+                    "offline",
+                    "Local Fallback",
+                    "Firebase setup failed; using localStorage cache."
+                );
+            }
+        }
+
+        // Override local-only pin mutations with cloud-aware versions
+        window.saveNewHazardPin = async function saveNewHazardPinCloud() {
+            if (!state.pendingPinLatLng) return;
+
+            const category = document.getElementById("hazard-category").value;
+            const note = document.getElementById("hazard-note").value.trim();
+            const createdAt = Date.now();
+            const nowStr =
+                new Date(createdAt).toLocaleDateString([], { month: "short", day: "numeric" }) +
+                " • " +
+                new Date(createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+            const newPin = {
+                id: "pin-" + createdAt + "-" + Math.random().toString(36).slice(2, 7),
+                lat: state.pendingPinLatLng.lat,
+                lng: state.pendingPinLatLng.lng,
+                category,
+                note: note || "Exercise caution with dogs in this spot.",
+                timestamp: nowStr,
+                createdAt,
+                isSample: false
+            };
+
+            // Update local state & cache right away for snappy UX
+            applyPinsToApp([newPin, ...state.hazardPins]);
+            if (typeof closeHazardPinModal === "function") closeHazardPinModal();
+            if (typeof setPinDropMode === "function") setPinDropMode(false);
+
+            if (cloudReady && pinsCollectionRef) {
+                try {
+                    await setDoc(doc(pinsCollectionRef, newPin.id), newPin);
+                    if (typeof showToast === "function") {
+                        showToast("⚠️ Warning pin published to shared cloud map!", "warning");
+                    }
+                } catch (err) {
+                    console.warn("Failed to publish pin to Firestore, kept in local cache:", err);
+                    if (typeof showToast === "function") {
+                        showToast("Saved locally; will retry cloud sync when online.", "warning");
+                    }
+                }
+            } else if (typeof showToast === "function") {
+                showToast("⚠️ Warning pin saved locally (Demo Mode).", "warning");
+            }
+        };
+
+        window.removePawPathHazardPin = async function removeHazardPinCloud(pinId) {
+            const remaining = state.hazardPins.filter((p) => p.id !== pinId);
+            applyPinsToApp(remaining);
+
+            if (cloudReady && pinsCollectionRef) {
+                try {
+                    await deleteDoc(doc(pinsCollectionRef, pinId));
+                    if (typeof showToast === "function") {
+                        showToast("Warning pin removed from cloud map.", "info");
+                    }
+                } catch (err) {
+                    console.warn("Failed to delete pin from Firestore:", err);
+                    if (typeof showToast === "function") {
+                        showToast("Removed locally; cloud delete may retry later.", "info");
+                    }
+                }
+            } else if (typeof showToast === "function") {
+                showToast("Warning pin removed.", "info");
+            }
+        };
+
+        window.clearAllPawPathHazardPins = async function clearAllHazardPinsCloud() {
+            const previousIds = state.hazardPins.map((p) => p.id);
+            applyPinsToApp([]);
+
+            if (cloudReady && firestoreDb && pinsCollectionRef && previousIds.length > 0) {
+                try {
+                    const batch = writeBatch(firestoreDb);
+                    previousIds.forEach((id) => {
+                        batch.delete(doc(pinsCollectionRef, id));
+                    });
+                    await batch.commit();
+                    if (typeof showToast === "function") {
+                        showToast("All warning pins cleared from cloud map.", "info");
+                    }
+                } catch (err) {
+                    console.warn("Failed to batch-delete pins from Firestore:", err);
+                    if (typeof showToast === "function") {
+                        showToast("Cleared locally; cloud sync may retry later.", "info");
+                    }
+                }
+            } else if (typeof showToast === "function") {
+                showToast("All warning pins cleared.", "info");
+            }
+        };
+
+        // Wire Clear All Pins button to cloud-aware handler once DOM is ready
+        window.addEventListener("DOMContentLoaded", () => {
+            const clearBtn = document.getElementById("btn-clear-all-pins");
+            if (clearBtn) {
+                // Replace any prior listener cleanly via cloning
+                const freshClearBtn = clearBtn.cloneNode(true);
+                clearBtn.parentNode.replaceChild(freshClearBtn, clearBtn);
+                freshClearBtn.addEventListener("click", () => {
+                    window.clearAllPawPathHazardPins();
+                });
+            }
+            initSharedCloudPins();
+        });
+    </script>
+</body>
+</html>
